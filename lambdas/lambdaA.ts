@@ -8,19 +8,33 @@ const ddbDocClient = createDDbDocClient();
 
 export const handler: SNSHandler = async (event) => {
   console.log("Event ", JSON.stringify(event));
+  
 
   for(const record of event.Records){   
-    const message = JSON.parse(record.Sns.Message);
-    const attributes = record.Sns.MessageAttributes
+    
+    const recordBody = JSON.parse(record.body);        // Parse SQS message
+    const snsMessage = JSON.parse(recordBody.Message); // Parse SNS message
+    console.log("Record body ", JSON.stringify(snsMessage));
+
+    const attributes = JSON.parse(recordBody.MessageAttributes);
+
+    console.log("Attributes ", JSON.stringify(attributes));
+
+    const eventType = attributes.event_type.Value
+    const venueType = attributes.venue_type.Value
+
+    if (eventType === 'Sport' && venueType === 'Theatre'){
+      throw new Error("Sport Event cannot occur in Theatre Venue")
+    }
 
     try {
       await ddbDocClient.send(
         new PutCommand({
           TableName: process.env.TABLE_NAME,
           Item: {
-            ...message,
-            eventType: attributes.event_type.Value,
-            venueType: attributes.venue_type.Value
+            ...snsMessage,
+            eventType: eventType,
+            venueType: venueType
             
           },
         })

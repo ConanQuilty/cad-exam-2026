@@ -49,14 +49,30 @@ export class TicketingStack extends cdk.Stack {
     });
 
     // Integration infrastructure
+    const dlq = new sqs.Queue(this, "dlq", {
+      receiveMessageWaitTime: cdk.Duration.seconds(6),
+    });
 
     const ticketingTopic = new sns.Topic(this, "TicketingTopic", {
       displayName: "Ticketing topic",
+      // deadLetterQueue: {
+      //   queue: dlq,
+      //   maxReceiveCount: 1,
+      // },
+    });
+
+    const ticketingQueue = new sqs.Queue(this, "ticket-q", {
+      receiveMessageWaitTime: cdk.Duration.seconds(6),
+      deadLetterQueue: {
+        queue: dlq,
+        maxReceiveCount: 1,
+      },
     });
 
     const ordersQueue = new sqs.Queue(this, "OrdersQ", {
       receiveMessageWaitTime: cdk.Duration.seconds(10),
     });
+
 
     // Lambda functions
 
@@ -105,8 +121,18 @@ export class TicketingStack extends cdk.Stack {
 
     // Subscriptions
 
+    // ticketingTopic.addSubscription(
+    //   new subs.LambdaSubscription(lambdaA, {
+    //     filterPolicy: {
+    //       event_type: sns.SubscriptionFilter.stringFilter({ 
+    //         allowlist: ["Concert", "Comedy", "Sport"],
+    //       }),
+    //     },
+    //   })
+    // );
+
     ticketingTopic.addSubscription(
-      new subs.LambdaSubscription(lambdaA, {
+      new subs.SqsSubscription(ticketingQueue, {
         filterPolicy: {
           event_type: sns.SubscriptionFilter.stringFilter({ 
             allowlist: ["Concert", "Comedy", "Sport"],
@@ -114,6 +140,19 @@ export class TicketingStack extends cdk.Stack {
         },
       })
     );
+
+    const ticketSentEventSource = new events.SqsEventSource(ticketingQueue, {
+      batchSize: 5,
+      maxBatchingWindow: cdk.Duration.seconds(5),
+    });
+
+    const rejectedFileEventSource = new events.SqsEventSource(dlq, {
+      batchSize: 5,
+      maxBatchingWindow: cdk.Duration.seconds(10),
+    });
+
+    lambdaA.addEventSource(ticketSentEventSource);
+    lambdaB.addEventSource(rejectedFileEventSource);
 
     // Permissions
 
